@@ -23,7 +23,7 @@ type FileGroup struct {
 }
 
 type Config struct {
-	RefreshInterval int  `json:"refresh_interval"`
+	RefreshInterval int64 `json:"refresh_interval"`
 	FileGroups []FileGroup `json:"file_groups"`
 }
 
@@ -44,6 +44,24 @@ func Load(path string) (*Config, error) {
 func trace() {
     _, file, line, _ := runtime.Caller(1)
     log.Printf("reached %s:%d", filepath.Base(file), line)
+}
+
+func overwrite(dst, src *os.File) error {
+	// Overwrite dst with src file
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	if err := dst.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := dst.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+
+	if _, err := io.Copy(dst, src); err != nil {
+		return err
+	}
+	return dst.Sync() // flush to disk
 }
 
 func Sync(fg FileGroup, wg *sync.WaitGroup) {
@@ -90,6 +108,7 @@ func Sync(fg FileGroup, wg *sync.WaitGroup) {
 		for _, file := range files {
 			info, err := file.Stat()
 			defer file.Close()
+
 			if err != nil {
 				fmt.Println(err)
 				trace()
@@ -97,11 +116,7 @@ func Sync(fg FileGroup, wg *sync.WaitGroup) {
 			}
 
 			if info.Size() != source_info.Size() {
-				source.Seek(0, io.SeekStart)
-				//clear file
-				file.Truncate(0)
-				_, err := io.Copy(file, source)
-				if err != nil {
+				if err := overwrite(file, source); err != nil {
 					fmt.Println(err)
 					trace()
 				} else {
@@ -129,10 +144,8 @@ func Sync(fg FileGroup, wg *sync.WaitGroup) {
 
 			if info.ModTime().Before(newestModTime) && info.Size() != newest_info.Size() {
 				fmt.Printf("%s modtime before newest\n", file.Name())
-				file.Truncate(0)
 
-				_, err := io.Copy(file, newestFile)
-				if err != nil {
+				if err := overwrite(file, newestFile); err != nil {
 					fmt.Println(err)
 					trace()
 				} else {
@@ -187,23 +200,28 @@ func onReady() {
 	mOpenConfig := systray.AddMenuItem("Open Configuration", "Open")
 	mPause := systray.AddMenuItem("Pause", "Toggle Pause")
 	mQuitOrig := systray.AddMenuItem("Quit", "Quit the whole app")
-	go func() {
-		<-mQuitOrig.ClickedCh
-		fmt.Println("Requesting quit")
-		systray.Quit()
-		fmt.Println("Finished quitting")
-	}()
 
 	go func() {
-		<-mPause.ClickedCh
-		fmt.Println("Pausing sync")
-		
-	}()
+		for {
+			select {
+			case <-mQuitOrig.ClickedCh:
+				fmt.Println("Requesting quit")
+				systray.Quit()
+				return
 
-	go func ()  {
-		<-mOpenConfig.ClickedCh
-		// mac 
-		openInDefaultEditor("config.json")
+			case <-mPause.ClickedCh:
+				fmt.Println("Toggling sync pause")
+				// toggle pause state here
+				if mPause.Checked() {
+					mPause.Uncheck()
+				} else {
+					mPause.Check()
+				}
+
+			case <-mOpenConfig.ClickedCh:
+				openInDefaultEditor("config.json")
+			}
+		}
 	}()
 
 	// Sets the icon of a menu item. Only available on Mac and Windows.
