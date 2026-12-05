@@ -153,6 +153,7 @@ func main() {
 	var wg sync.WaitGroup
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
+
 	for range ticker.C {
 		// fires every interval
 
@@ -184,6 +185,7 @@ func onReady() {
 	systray.SetTitle("tsync")
 	systray.SetTooltip("")
 	mOpenConfig := systray.AddMenuItem("Open Configuration", "Open")
+	mPause := systray.AddMenuItem("Pause", "Toggle Pause")
 	mQuitOrig := systray.AddMenuItem("Quit", "Quit the whole app")
 	go func() {
 		<-mQuitOrig.ClickedCh
@@ -192,8 +194,15 @@ func onReady() {
 		fmt.Println("Finished quitting")
 	}()
 
+	go func() {
+		<-mPause.ClickedCh
+		fmt.Println("Pausing sync")
+		
+	}()
+
 	go func ()  {
 		<-mOpenConfig.ClickedCh
+		// mac 
 		openInDefaultEditor("config.json")
 	}()
 
